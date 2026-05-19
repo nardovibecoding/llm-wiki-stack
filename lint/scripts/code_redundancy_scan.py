@@ -7,19 +7,15 @@ auto-delete (human reviews first).
 
 Output: text summary by default, --json for machine-readable.
 
-Triggered by: lint Phase 7. Standalone usage:
+Standalone usage:
   python3 code_redundancy_scan.py
-  python3 code_redundancy_scan.py --scope ~/prediction-markets/packages
+  python3 code_redundancy_scan.py --scope ./src
   python3 code_redundancy_scan.py --json > findings.json
 
 Default scopes:
-  ~/prediction-markets/packages/
-  ~/.claude/hooks/
-  ~/.claude/scripts/
-
-Source: pm-london wedge 2026-04-25 — adversarial-detector.ts was a Phase 1
-prototype superseded by Python pipeline, config-off, but ingestion still
-wired. Caused production wedge. This scanner would have flagged it.
+  ./src/
+  ./scripts/
+  ./docs/
 """
 
 from __future__ import annotations
@@ -31,9 +27,9 @@ import sys
 from pathlib import Path
 
 DEFAULT_SCOPES = [
-    Path.home() / "prediction-markets" / "packages",
-    Path.home() / ".claude" / "hooks",
-    Path.home() / ".claude" / "scripts",
+    Path.cwd() / "src",
+    Path.cwd() / "scripts",
+    Path.cwd() / "docs",
 ]
 
 # (regex, severity, why) — case-insensitive match in comments

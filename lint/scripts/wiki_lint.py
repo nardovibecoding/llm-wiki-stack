@@ -495,10 +495,10 @@ def lint_semantic_dedup(files, report, threshold=0.75):
 
 
 def lint_lesson_election(report):
-    """Audit NardoWorld/lessons/ for missing or pending promotion status.
+    """Audit lessons/ for missing or pending promotion status.
 
     Each lesson file should have:
-      status: promoted  — rule is encoded in build_system_prompt.py
+      status: promoted  — rule is encoded in the configured prompt script
       status: pending   — lesson exists but not yet in system prompt
 
     Files missing 'status' are flagged as schema gaps (fixable).

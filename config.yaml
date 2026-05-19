@@ -4,8 +4,8 @@
 # Wiki directory (your knowledge base)
 wiki_dir: ~/wiki
 
-# Memory directory (Claude Code auto-memory)
-memory_dir: ~/.claude/projects/default/memory
+# Optional imported notes directory
+memory_dir: ~/wiki/imports/memory
 
 # Optional: memo directory for ephemeral notes
 memo_dir: ~/memo
@@ -13,9 +13,9 @@ memo_dir: ~/memo
 # Graph settings
 graph:
   # Input graph (e.g., from graphify or other code graph tool)
-  input: ~/graph/graph.json
+  input: ~/wiki/meta/graph.json
   # Output unified graph (merged wiki + memory + code)
-  output: ~/graph/graph_unified.json
+  output: ~/wiki/meta/graph_unified.json
 
 # Search settings
 search:

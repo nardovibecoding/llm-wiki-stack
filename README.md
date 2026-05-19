@@ -1,9 +1,10 @@
 # memory-wiki-graph-stack
 
-A complete, production-grade personal knowledge base powered by LLMs. Inspired by [Karpathy's LLM Wiki concept](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f), but built as a working system.
+A starter stack for turning markdown notes into a searchable personal wiki.
 
-**You read it; the LLM writes it. The stack maintains it.**
-
+It gives you a local markdown vault, wiki linting, graph extraction, hybrid
+search, and report-only maintenance jobs. It is a public template, not a mirror
+of any private memory system.
 
 ## Quickstart
 
@@ -11,156 +12,116 @@ A complete, production-grade personal knowledge base powered by LLMs. Inspired b
 curl -fsSL https://raw.githubusercontent.com/nardovibecoding/memory-wiki-graph-stack/main/install.sh | bash
 ```
 
-**Platform**: macOS + Linux. Requires Python 3.10+.
+Requirements:
 
-This scaffolds a vault under `~/wiki` (override with `VAULT_ROOT=...`), seeds `config.yaml`, and stages toolkit symlinks. Idempotent — safe to re-run.
+- Python 3.10+
+- Node.js 18+ for local search
+- macOS or Linux
 
----
+The installer creates a vault under `~/wiki` by default. Override it with:
 
-## What is this?
-
-A modular toolkit that turns a folder of markdown files into a self-maintaining knowledge wiki with:
-
-- **Hybrid search** (BM25 + vector + recency + graph traversal)
-- **Knowledge graph** (auto-extracted from wikilinks, tags, and references)
-- **Integrity auditing** (lint: detect broken links, orphans, schema drift, stale claims)
-- **Auto-fix** (rebuild indexes, strip broken links, sync graph)
-- **Lifecycle management** (importance decay, maturity promotion, auto-pruning)
-- **Daily maintenance cron** (consolidation, archival, promotion, lint)
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────┐
-│                    Schema Layer                  │
-│         config.yaml + CLAUDE.md rules            │
-├─────────────────────────────────────────────────┤
-│                     Wiki Layer                   │
-│   markdown files + index.md + MEMORY.md          │
-│   ┌──────────┐ ┌──────────┐ ┌──────────┐       │
-│   │  Search   │ │  Graph   │ │   Lint   │       │
-│   │ BM25+Vec  │ │ Unified  │ │ Audit+Fix│       │
-│   └──────────┘ └──────────┘ └──────────┘       │
-├─────────────────────────────────────────────────┤
-│                  Raw Sources Layer               │
-│      memory files, code, notes, imports          │
-└─────────────────────────────────────────────────┘
+```bash
+VAULT_ROOT="$HOME/my-wiki" bash install.sh
 ```
 
-## Components
+## What You Get
 
-| Component | What it does | Language |
-|-----------|-------------|----------|
-| **lint/** | Detect issues, fix them, rebuild indexes, sync graph | Python |
-| **search/** | Hybrid BM25 + vector search with RRF fusion | Node.js |
-| **graph/** | Extract knowledge graph from markdown, merge with code graph | Python |
-| **lifecycle/** | Importance decay, maturity promotion, auto-pruning | Python |
-| **hooks/** | Session hooks for auto-filing, sync monitoring | Python |
-| **cron/** | Daily maintenance: consolidate, archive, promote, lint | Bash |
-| **wiki-scaffold/** | Starter wiki structure with index template | Markdown |
+| Component | Purpose |
+|---|---|
+| `wiki-scaffold/` | starter markdown wiki structure |
+| `lint/` | schema, wikilink, orphan, and stale-reference checks |
+| `graph/` | graph extraction from markdown links and metadata |
+| `search/` | local BM25/vector search over markdown files |
+| `lifecycle/` | importance decay and maturity promotion helpers |
+| `promote/` | optional lesson-promotion workflow using your own LLM adapter |
+| `cron/` | report-only daily maintenance wrappers |
 
-## Quick Start
-
-### 1. Clone and configure
+## Setup
 
 ```bash
 git clone https://github.com/nardovibecoding/memory-wiki-graph-stack.git
 cd memory-wiki-graph-stack
-cp config.yaml ~/.config/memory-wiki-graph-stack/config.yaml
-# Edit config.yaml with your paths
+./scripts/init.sh "$HOME/my-wiki"
+cp config.yaml "$HOME/.config/llm-wiki-stack/config.yaml"
 ```
 
-### 2. Initialize your wiki
+Edit the config:
 
-```bash
-# Create wiki directory with starter structure
-./scripts/init.sh ~/my-wiki
-
-# Creates:
-# ~/my-wiki/index.md        (auto-generated catalog)
-# ~/my-wiki/meta/            (librarian logs, migration manifests)
-# ~/my-wiki/uncategorized/   (landing zone for new articles)
+```yaml
+wiki_dir: ~/my-wiki
+memory_dir: ~/my-wiki/imports/memory
+memo_dir: ~/my-wiki/memos
 ```
 
-### 3. Install search dependencies
+Install search dependencies:
 
 ```bash
 cd search
 npm install
-# Downloads all-MiniLM-L6-v2 locally (~22MB, no API key needed)
 ```
 
-### 4. Run your first lint
+## Common Commands
 
 ```bash
-cd lint/scripts
-python3 wiki_lint.py --scope wiki          # scan only
-python3 wiki_lint.py --scope wiki --fix    # scan + fix + rebuild index
-```
-
-### 5. Build search index
-
-```bash
-node search/build-index.mjs    # builds tag index
-node search/search.mjs "your query here"   # hybrid search
-```
-
-### 6. Set up daily cron (optional)
-
-```bash
-# Install the launchd plist (macOS) or crontab entry (Linux)
-./scripts/install-cron.sh
-```
-
-## Operations
-
-### Ingest
-New files added to your wiki or memory directory are automatically picked up by search indexing, graph merging, and lint scanning.
-
-### Query
-```bash
-# Hybrid search (BM25 + vector + recency + graph)
-node search/search.mjs "how does the auth flow work"
-
-# Tag-based search
-node search/search.mjs "#trading"
-
-# JSON output for programmatic use
-node search/search.mjs "query" --json
-```
-
-### Lint
-```bash
-# Full audit
-python3 lint/scripts/wiki_lint.py
-
-# Auto-fix (strip broken links, rebuild indexes, sync graph)
-python3 lint/scripts/wiki_lint.py --fix
-
-# Memory only / wiki only
-python3 lint/scripts/wiki_lint.py --scope memory
+# lint only
 python3 lint/scripts/wiki_lint.py --scope wiki
 
-# Machine-readable
-python3 lint/scripts/wiki_lint.py --json
+# deterministic fixes only
+python3 lint/scripts/wiki_lint.py --scope wiki --fix
+
+# build a tag index
+node search/build-index.mjs
+
+# search your wiki
+node search/search.mjs "release checklist"
+
+# run report-only daily maintenance
+bash cron/daily-maintenance-full.sh
 ```
 
-Lint checks:
-- Schema conformance (missing frontmatter fields)
-- Orphan detection (files not in any index)
-- Dead links (broken `[[wikilinks]]` and `[title](path.md)` links)
-- Stale references (90+ day old files with many URLs)
-- Missing cross-references (same entity in 3+ files, no links between them)
-- Expired memos (past TTL)
-- Graph sync (stale graph, missing nodes)
+## Configuration
 
-### Graph
-```bash
-# Merge wiki + memory into unified knowledge graph
-python3 graph/graph_merge.py
+Copy `.env.example` or `config.yaml` and edit locally. Use fake values in public
+examples. Keep real paths, notes, logs, transcripts, and API keys out of git.
 
-# Output: graph_unified.json (compatible with graphify visualization)
+Key settings:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `wiki_dir` | `~/wiki` | markdown wiki root |
+| `memory_dir` | `~/wiki/imports/memory` | optional imported notes |
+| `memo_dir` | `~/wiki/memos` | report output |
+| `graph.output` | `~/wiki/meta/graph_unified.json` | graph output |
+| `LLM_WIKI_CONFIG` | unset | override config path |
+| `LLM_WIKI_APPLY` | `0` | allow write-capable maintenance only when set to `1` |
+
+## Safe Maintenance Defaults
+
+Cron scripts are report-only by default. They can inspect and report, but they
+do not run write-capable LLM automation unless you explicitly opt in with
+`LLM_WIKI_APPLY=1` or an `--apply` flag where documented.
+
+This keeps the public template safe for first-time users.
+
+## Optional LLM Integration
+
+The stack can be connected to your own LLM tooling, but no private assistant
+workflow is required. Configure these only if you already have a local adapter:
+
+```yaml
+promote:
+  llm_client_path: ~/llm-client
+  system_prompt_script: ~/wiki/system_prompt_rules.py
+  min_votes: 3
 ```
+
+The public template intentionally omits:
+
+- private memory graphs
+- bot transcript paths
+- trading or production project defaults
+- unattended write-capable automation
+- private hostnames, deployment logs, cookies, OAuth files, and session state
 
 ## Frontmatter Schema
 
@@ -169,57 +130,30 @@ Every markdown file should have:
 ```yaml
 ---
 title: Article Title
-type: article          # article, user, feedback, project, reference, convo, research, memo, bug, lesson
-tags: [tag1, tag2]
-created: 2025-01-15
-updated: 2025-01-20
+type: article
+tags: [example]
+created: 2026-01-15
+updated: 2026-01-20
 ---
 ```
 
-Optional fields: `importance` (0-100), `maturity` (draft/validated/core), `source`, `status`.
+Optional fields include `importance`, `maturity`, `source`, and `status`.
 
-## Integration with Claude Code
+## Compared To Karpathy's LLM Wiki
 
-This stack works standalone, but is designed to integrate with [Claude Code](https://claude.ai/code):
+| Feature | Concept | This Template |
+|---|---|---|
+| Markdown wiki | described | scaffolded |
+| Search | described | local BM25/vector search |
+| Graph | optional | markdown graph extraction |
+| Lint | described | deterministic checks and fixes |
+| Maintenance | manual | report-only cron wrappers |
+| Private workflow | user-specific | intentionally omitted |
 
-- **Memory**: Claude Code's auto-memory system produces the markdown files this stack indexes
-- **Skills**: The `/lint` and `/recall` skills wrap these tools for interactive use
-- **Hooks**: Session hooks auto-file knowledge, monitor sync, and trigger graph rebuilds
-- **CLAUDE.md**: Schema rules live in your CLAUDE.md so the LLM follows them
+## Review Policy
 
-### Skills
-
-The `/lint` and `/recall` skills live in claude-skills. Install them by cloning that repo and copying to `~/.claude/skills/`.
-
-**`/lint`** — unified audit + fix + promote, three phases:
-1. Deterministic scan (`wiki_lint.py`) — schema, orphans, dead links, stale refs, cross-refs, expired memos, graph sync
-2. LLM deep audit — contradictions, gap detection, stale claims, unused skills
-3. Promote chain — runs `promote/promote_lessons.py` on pending lessons, shows votes + rule text, asks for confirmation before applying
-
-```
-/lint          # full run (Phase 1 + 2 + 3)
-/lint --quick  # Phase 1 only (fast, no LLM)
-/lint --fix    # Phase 1 with auto-fix + index rebuild + graph sync
-```
-
-**`/recall`** — hybrid search across memory + wiki (BM25 + vector + tag filtering):
-```
-/recall authentication flow
-/recall #trading
-```
-
-## Compared to Karpathy's LLM Wiki
-
-| Feature | Karpathy's concept | memory-wiki-graph-stack |
-|---------|-------------------|----------------|
-| Architecture | 3 layers (raw/wiki/schema) | Same 3 layers, implemented |
-| Ingest | Described | Auto via hooks + cron |
-| Query | Described | BM25 + vector + graph hybrid search |
-| Lint | Described | 7 checks + auto-fix + index rebuild |
-| Graph | Not mentioned | Unified knowledge graph from wikilinks + tags |
-| Search | qmd (mentioned) | Built-in hybrid with local embeddings |
-| Lifecycle | Not mentioned | Importance decay, maturity promotion, auto-pruning |
-| Maintenance | Manual | Daily cron, fully automated |
+This is a solo-maintainer public template. Security-sensitive changes should be
+reviewed by the maintainer before release.
 
 ## License
 

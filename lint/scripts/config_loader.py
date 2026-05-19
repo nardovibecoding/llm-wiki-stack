@@ -33,11 +33,10 @@ def load_config():
 
     return {
         "wiki_dir": expand(config.get("wiki_dir", "~/wiki")),
-        "memory_dir": expand(config.get("memory_dir",
-            home / ".claude" / "projects" / "default" / "memory")),
+        "memory_dir": expand(config.get("memory_dir", home / "wiki" / "imports" / "memory")),
         "memo_dir": expand(config.get("memo_dir", "~/memo")),
-        "graph_input": expand(config.get("graph", {}).get("input", "~/graph/graph.json")),
-        "graph_output": expand(config.get("graph", {}).get("output", "~/graph/graph_unified.json")),
+        "graph_input": expand(config.get("graph", {}).get("input", "~/wiki/meta/graph.json")),
+        "graph_output": expand(config.get("graph", {}).get("output", "~/wiki/meta/graph_unified.json")),
         "graph_merge_script": Path(__file__).parent.parent.parent / "graph" / "graph_merge.py",
         "lint": config.get("lint", {}),
         "lifecycle": config.get("lifecycle", {}),
@@ -49,7 +48,7 @@ def load_config():
 def write_md_file(path: "Path | str", content: str) -> None:
     """Write a markdown file, ensuring frontmatter updated: is stamped to today.
 
-    Works for both wiki (NardoWorld) and memory files.
+    Works for both wiki and imported memory files.
     If frontmatter has an updated: field, replaces it. Otherwise inserts after title:.
     Creates parent dirs if needed.
     """

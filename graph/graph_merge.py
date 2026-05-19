@@ -83,7 +83,7 @@ def scan_markdown_dir(dirpath: Path, source_prefix: str) -> tuple[list[dict], li
         # Skip index files and hidden
         if md_file.name.startswith('.') or md_file.name == '_index.md':
             continue
-        if md_file.name == 'MEMORY.md' or md_file.name == 'CLAUDE.md':
+        if md_file.name in {'MEMORY.md', 'ASSISTANT.md'}:
             continue
 
         try:

@@ -50,22 +50,22 @@ def _load_config() -> dict:
 
     promote = config.get("promote", {})
     return {
-        "wiki_dir": expand(config.get("wiki_dir", "~/NardoWorld")),
-        "llm_client_path": expand(promote.get("llm_client_path", "~/telegram-claude-bot")),
-        "system_prompt_script": expand(promote.get("system_prompt_script", "~/.claude/scripts/build_system_prompt.py")),
+        "wiki_dir": expand(config.get("wiki_dir", "~/wiki")),
+        "llm_client_path": expand(promote.get("llm_client_path", "~/llm-client")),
+        "system_prompt_script": expand(promote.get("system_prompt_script", "~/wiki/system_prompt_rules.py")),
         "min_votes": int(promote.get("min_votes", 3)),  # out of 4
     }
 
 CFG = _load_config()
 
-# ── Load llm_client from telegram-claude-bot ─────────────────────────────────
+# ── Load optional llm_client adapter ─────────────────────────────────────────
 
 def _load_llm_client():
     llm_path = CFG["llm_client_path"] / "llm_client.py"
     if not llm_path.exists():
         print(f"ERROR: llm_client.py not found at {llm_path}", file=sys.stderr)
         sys.exit(1)
-    # Ensure the parent dir is in sys.path (for dotenv .env loading)
+    # Ensure the parent dir is in sys.path.
     bot_dir = str(CFG["llm_client_path"])
     if bot_dir not in sys.path:
         sys.path.insert(0, bot_dir)
@@ -80,7 +80,7 @@ _llm = _load_llm_client()
 # ── Parse system prompt (current ruleset) ────────────────────────────────────
 
 def load_current_ruleset() -> str:
-    """Extract behavioral_rules and critical_rules text from build_system_prompt.py."""
+    """Extract behavioral_rules and critical_rules text from the configured prompt script."""
     script = CFG["system_prompt_script"]
     if not script or not script.exists():
         return "(no current ruleset found)"
@@ -290,13 +290,13 @@ def apply_promotion(lesson: dict, rule_text: str, rule_num: "int | None" = None)
         raw = raw.replace("\nupdated:", f"\nsystem_prompt_rule: {rule_num}\nupdated:", 1)
     write_md_file(path, raw)
 
-# ── Write rules to build_system_prompt.py ────────────────────────────────────
+# ── Write rules to configured prompt script ──────────────────────────────────
 
 def write_rules_to_prompt(rule_texts: list[str]) -> list[int]:
-    """Append new behavioral rules to build_system_prompt.py. Returns new rule numbers.
+    """Append new behavioral rules to the configured prompt script. Returns new rule numbers.
 
-    Backup saved to build_system_prompt.py.bak before any write.
-    Restore with: cp ~/.claude/scripts/build_system_prompt.py.bak ~/.claude/scripts/build_system_prompt.py
+    Backup saved before any write.
+    Restore with: cp <system_prompt_script>.bak <system_prompt_script>
     """
     script = CFG["system_prompt_script"]
     if not script or not script.exists():
@@ -311,7 +311,7 @@ def write_rules_to_prompt(rule_texts: list[str]) -> list[int]:
     # Find last rule number in behavioral_rules block
     block_m = re.search(r"<behavioral_rules>(.*?)</behavioral_rules>", src, re.DOTALL)
     if not block_m:
-        raise ValueError("No <behavioral_rules> block found in build_system_prompt.py")
+        raise ValueError("No <behavioral_rules> block found in configured prompt script")
 
     block = block_m.group(1)
     nums = [int(m) for m in re.findall(r"^(\d+)\.", block, re.MULTILINE)]
@@ -336,7 +336,7 @@ def write_rules_to_prompt(rule_texts: list[str]) -> list[int]:
 async def main():
     parser = argparse.ArgumentParser(description="Promote pending lessons via AI committee")
     parser.add_argument("--apply", action="store_true", help="Apply promotions (update frontmatter)")
-    parser.add_argument("--write-rules", action="store_true", help="Append promoted rules to build_system_prompt.py")
+    parser.add_argument("--write-rules", action="store_true", help="Append promoted rules to the configured prompt script")
     parser.add_argument("--limit", type=int, default=0, help="Max lessons to process (0=all)")
     parser.add_argument("--json", action="store_true", dest="json_out", help="JSON output")
     args = parser.parse_args()
@@ -402,7 +402,7 @@ async def main():
         if args.write_rules:
             rule_texts = [r["rule_text"] for r in promoted if r["rule_text"]]
             if rule_texts:
-                print(f"\nWriting {len(rule_texts)} rules to build_system_prompt.py...")
+                print(f"\nWriting {len(rule_texts)} rules to configured prompt script...")
                 try:
                     assigned = write_rules_to_prompt(rule_texts)
                     for r, n in zip(promoted, assigned):
@@ -424,7 +424,7 @@ async def main():
         print("Done.")
     else:
         if promoted:
-            print(f"\n(dry run — use --apply to update frontmatter, --write-rules to patch build_system_prompt.py)")
+            print(f"\n(dry run — use --apply to update frontmatter, --write-rules to patch the configured prompt script)")
 
 if __name__ == "__main__":
     asyncio.run(main())

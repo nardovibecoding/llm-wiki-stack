@@ -15,7 +15,7 @@ Arbiter (1): Claude Opus batch (subscription) — writes rule text for all promo
 Usage:
     python3 promote_batch.py               # dry run, show report
     python3 promote_batch.py --apply       # update frontmatter (status: promoted)
-    python3 promote_batch.py --write-rules # append rules to build_system_prompt.py
+    python3 promote_batch.py --write-rules # append rules to configured system prompt script
     python3 promote_batch.py --json        # machine-readable output
     python3 promote_batch.py --limit 10    # cap candidates
 """
@@ -52,9 +52,9 @@ def _load_config() -> dict:
 
     promote = config.get("promote", {})
     return {
-        "wiki_dir": expand(config.get("wiki_dir", "~/NardoWorld")),
-        "llm_client_path": expand(promote.get("llm_client_path", "~/telegram-claude-bot")),
-        "system_prompt_script": expand(promote.get("system_prompt_script", "~/.claude/scripts/build_system_prompt.py")),
+        "wiki_dir": expand(config.get("wiki_dir", "~/wiki")),
+        "llm_client_path": expand(promote.get("llm_client_path", "~/llm-client")),
+        "system_prompt_script": expand(promote.get("system_prompt_script", "~/wiki/system_prompt_rules.py")),
         "min_votes": int(promote.get("min_votes", 3)),
     }
 
@@ -441,7 +441,7 @@ def write_rules_to_prompt(rule_texts: list[str]) -> list[int]:
 async def main():
     parser = argparse.ArgumentParser(description="Batch promote lessons via AI committee (5 API calls total)")
     parser.add_argument("--apply", action="store_true", help="Update lesson frontmatter (status: promoted)")
-    parser.add_argument("--write-rules", action="store_true", help="Append promoted rules to build_system_prompt.py")
+    parser.add_argument("--write-rules", action="store_true", help="Append promoted rules to the configured prompt script")
     parser.add_argument("--limit", type=int, default=0, help="Max lessons to process (0=all)")
     parser.add_argument("--json", action="store_true", dest="json_out", help="JSON output")
     parser.add_argument("--debug", action="store_true", help="Print raw model outputs")
@@ -494,7 +494,7 @@ async def main():
         if args.write_rules:
             rule_texts = [r["rule_text"] for r in promoted if r["rule_text"]]
             if rule_texts:
-                print(f"\nWriting {len(rule_texts)} rules to build_system_prompt.py...")
+                print(f"\nWriting {len(rule_texts)} rules to configured prompt script...")
                 try:
                     assigned = write_rules_to_prompt(rule_texts)
                     for r, num in zip([p for p in promoted if p["rule_text"]], assigned):

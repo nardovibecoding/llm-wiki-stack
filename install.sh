@@ -65,10 +65,10 @@ cat <<EOF
 
 Next steps:
   1. Edit vault config:       \$EDITOR $VAULT_ROOT/config.yaml
-  2. Lint your wiki:          python3 $REPO_DIR/lint/wiki_lint.py --vault $VAULT_ROOT
-  3. Build search index:      python3 $REPO_DIR/search/build_index.py --vault $VAULT_ROOT
-  4. Run daily cron:          INSTALL_CRON=1 bash $REPO_DIR/install.sh
-  5. Promote pattern:         python3 $REPO_DIR/promote/promote_lessons.py --vault $VAULT_ROOT
+  2. Lint your wiki:          python3 $REPO_DIR/lint/scripts/wiki_lint.py --scope wiki
+  3. Build search index:      node $REPO_DIR/search/build-index.mjs
+  4. Run daily maintenance:   bash $REPO_DIR/cron/daily-maintenance.sh
+  5. Optional promotion:      python3 $REPO_DIR/promote/promote_lessons.py --limit 5
 
 Docs: $REPO_DIR/README.md
 EOF

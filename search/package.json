@@ -1,14 +1,14 @@
 {
-  "name": "recall",
+  "name": "memory-wiki-graph-stack-search",
   "version": "1.0.0",
-  "description": "",
+  "description": "Local search helpers for memory-wiki-graph-stack.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "test": "node --check build-index.mjs && node --check search.mjs"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@huggingface/transformers": "^4.0.1"
   }

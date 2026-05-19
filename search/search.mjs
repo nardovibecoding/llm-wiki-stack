@@ -2,8 +2,8 @@
 /**
  * Hybrid memory search — Vector + BM25 + Recency + Graph with RRF fusion.
  *
- * Usage: node search.mjs "how did we fix the matcher?"
- *        node search.mjs "gbrain" --json    (for hook auto-inject)
+ * Usage: node search.mjs "release checklist"
+ *        node search.mjs "graph notes" --json
  *
  * Vector: all-MiniLM-L6-v2 (22M params, runs locally, no API key).
  * BM25:   TF-IDF with field weighting (name 3x, description 2x, body 1x).
@@ -24,7 +24,7 @@ const CONFIG_PATH = join(homedir(), ".config", "llm-wiki-stack", "config.json");
 let _cfg = {};
 try { _cfg = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")); } catch {}
 
-const MEMORY_DIRS = _cfg.memory_dirs || [join(homedir(), ".claude", "projects")];
+const MEMORY_DIRS = _cfg.memory_dirs || [join(homedir(), "wiki", "imports", "memory")];
 const WIKI_DIR = _cfg.wiki_dir || join(homedir(), "wiki");
 const CACHE_FILE = _cfg.cache_file || join(homedir(), ".cache", "llm-wiki-stack", "embeddings.json");
 const GRAPH_FILE = _cfg.graph_file || join(homedir(), "graph", "graph.json");
@@ -315,65 +315,72 @@ async function main() {
     .sort((a, b) => b.score - a.score);
 
   // ── Vector scores ──
-  // For embedding, use compact text (no repetition)
-  const embedTexts = files.map((f, i) => {
-    const name = f.name.replace(".md", "").replace(/_/g, " ");
-    const desc = fileParsed[i].fm.description || "";
-    const body = fileParsed[i].body.slice(0, 800);
-    return `${name}: ${desc} ${body}`;
-  });
+  let vectorEnabled = false;
+  let vectorScores = files.map((_, i) => ({ index: i, score: 0 }));
+  let vectorRanked = [];
 
-  const cache = loadCache();
-  const textsToEmbed = [];
-  const textsToEmbedIdx = [];
+  try {
+    const embedTexts = files.map((f, i) => {
+      const name = f.name.replace(".md", "").replace(/_/g, " ");
+      const desc = fileParsed[i].fm.description || "";
+      const body = fileParsed[i].body.slice(0, 800);
+      return `${name}: ${desc} ${body}`;
+    });
 
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    const cached = cache[f.path];
-    if (cached && cached.mtime >= f.mtime) continue;
-    textsToEmbed.push(embedTexts[i]);
-    textsToEmbedIdx.push(i);
-  }
+    const cache = loadCache();
+    const textsToEmbed = [];
+    const textsToEmbedIdx = [];
 
-  if (textsToEmbed.length > 0) {
-    const BATCH_SIZE = 16;
-    process.stderr.write(`Embedding ${textsToEmbed.length} memory files (batch=${BATCH_SIZE})...\n`);
-    for (let b = 0; b < textsToEmbed.length; b += BATCH_SIZE) {
-      const batchTexts = textsToEmbed.slice(b, b + BATCH_SIZE);
-      const batchIdx = textsToEmbedIdx.slice(b, b + BATCH_SIZE);
-      const vectors = await embed(batchTexts);
-      for (let j = 0; j < batchIdx.length; j++) {
-        const i = batchIdx[j];
-        const f = files[i];
-        cache[f.path] = {
-          mtime: f.mtime,
-          vector: vectors[j],
-          name: f.name,
-          project: f.project,
-        };
-      }
-      saveCache(cache);
-      if (b + BATCH_SIZE < textsToEmbed.length) {
-        process.stderr.write(`  ${Math.min(b + BATCH_SIZE, textsToEmbed.length)}/${textsToEmbed.length} done\n`);
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const cached = cache[f.path];
+      if (cached && cached.mtime >= f.mtime) continue;
+      textsToEmbed.push(embedTexts[i]);
+      textsToEmbedIdx.push(i);
+    }
+
+    if (textsToEmbed.length > 0) {
+      const BATCH_SIZE = 16;
+      process.stderr.write(`Embedding ${textsToEmbed.length} memory files (batch=${BATCH_SIZE})...\n`);
+      for (let b = 0; b < textsToEmbed.length; b += BATCH_SIZE) {
+        const batchTexts = textsToEmbed.slice(b, b + BATCH_SIZE);
+        const batchIdx = textsToEmbedIdx.slice(b, b + BATCH_SIZE);
+        const vectors = await embed(batchTexts);
+        for (let j = 0; j < batchIdx.length; j++) {
+          const i = batchIdx[j];
+          const f = files[i];
+          cache[f.path] = {
+            mtime: f.mtime,
+            vector: vectors[j],
+            name: f.name,
+            project: f.project,
+          };
+        }
+        saveCache(cache);
+        if (b + BATCH_SIZE < textsToEmbed.length) {
+          process.stderr.write(`  ${Math.min(b + BATCH_SIZE, textsToEmbed.length)}/${textsToEmbed.length} done\n`);
+        }
       }
     }
+
+    const [queryVec] = await embed([query]);
+    vectorScores = files.map((f, i) => {
+      const cached = cache[f.path];
+      if (!cached || !cached.vector) return { index: i, score: 0 };
+      return { index: i, score: cosineSim(queryVec, cached.vector) };
+    });
+    vectorRanked = [...vectorScores].sort((a, b) => b.score - a.score);
+    vectorEnabled = true;
+  } catch (err) {
+    process.stderr.write(`Vector search unavailable; using BM25/recency only: ${err.message}\n`);
   }
-
-  const [queryVec] = await embed([query]);
-
-  const vectorScores = files.map((f, i) => {
-    const cached = cache[f.path];
-    if (!cached || !cached.vector) return { index: i, score: 0 };
-    return { index: i, score: cosineSim(queryVec, cached.vector) };
-  });
-
-  const vectorRanked = [...vectorScores].sort((a, b) => b.score - a.score);
 
   // ── Recency ranking ──
   const recencyRank = recencyRanked(files);
 
-  // ── RRF Fusion (3 signals: vector, BM25, recency) ──
-  const fused = reciprocalRankFusion([vectorRanked, bm25Ranked, recencyRank]);
+  // ── RRF Fusion ──
+  const rankedSignals = vectorEnabled ? [vectorRanked, bm25Ranked, recencyRank] : [bm25Ranked, recencyRank];
+  const fused = reciprocalRankFusion(rankedSignals);
 
   // ── Graph expansion: boost files connected to top results ──
   const top5 = fused.slice(0, 5);
@@ -418,7 +425,7 @@ async function main() {
     console.log(JSON.stringify(results));
   } else {
     console.log(`Query: "${query}"\n`);
-    console.log(`  Found ${files.length} memory files | BM25 hits: ${bm25Ranked.length} | Vector: all scored | Graph: ${graphNeighborFiles.size} neighbors\n`);
+    console.log(`  Found ${files.length} memory files | BM25 hits: ${bm25Ranked.length} | Vector: ${vectorEnabled ? "enabled" : "unavailable"} | Graph: ${graphNeighborFiles.size} neighbors\n`);
 
     for (const r of top) {
       const f = files[r.index];

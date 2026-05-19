@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""lint_cron.py — run wiki lint and save a memo if issues found.
-
-Designed for cron (no interactivity). Saves to ~/telegram-claude-bot/memo/pending/
-so memo_display.py picks it up at next Claude session.
-"""
+"""Run wiki lint from cron and save a local report if issues are found."""
 import json
 import os
 import subprocess
@@ -13,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent
-MEMO_DIR = Path.home() / "telegram-claude-bot/memo/pending"
+MEMO_DIR = Path(os.environ.get("LLM_WIKI_MEMO_DIR", Path.home() / "wiki" / "memos" / "pending"))
 LOG = Path("/tmp/lint_cron.log")
 
 
@@ -52,14 +48,14 @@ def summarise(data):
             lines.append(f"  • {cat}: {n}")
 
     if dups:
-        lines.append(f"\nNear-duplicates ({len(dups)}) — run /lint to merge:")
+        lines.append(f"\nNear-duplicates ({len(dups)}) — review manually or run wiki_lint.py --fix:")
         for d in dups[:5]:
             lines.append(f"  • {d['message']}")
 
     if not errors and not warnings and not dups:
         return None  # clean — no memo needed
 
-    lines.append("\nRun /lint to review + fix.")
+    lines.append("\nRun wiki_lint.py to review and apply deterministic fixes.")
     return "\n".join(lines)
 
 
