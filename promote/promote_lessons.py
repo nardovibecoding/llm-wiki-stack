@@ -3,11 +3,11 @@
 """
 Promote pending lessons to system prompt rules via AI committee vote.
 
-Committee (4 voters):
-  - MiniMax M2.7     : primary evaluator (outsider perspective)
-  - Kimi             : secondary evaluator
-  - Gemini 2.5 Flash : secondary evaluator
-  - Claude Sonnet    : overlap checker (flags redundancy with existing rules)
+Committee (default):
+  - Claude Sonnet    : evaluator
+
+Optional configured voters:
+  - Gemini/Qwen/MiniMax/etc. through telegram-claude-bot llm_client
 
 Arbiter (1): Claude Opus — writes final rule text when majority vote PROMOTE
 
@@ -48,12 +48,27 @@ def _load_config() -> dict:
     def expand(p):
         return Path(os.path.expanduser(str(p))) if p else None
 
+    def list_value(value, default):
+        if value is None:
+            return default
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        if isinstance(value, list):
+            return [str(part).strip() for part in value if str(part).strip()]
+        return default
+
     promote = config.get("promote", {})
     return {
         "wiki_dir": expand(config.get("wiki_dir", "~/wiki")),
         "llm_client_path": expand(promote.get("llm_client_path", "~/llm-client")),
         "system_prompt_script": expand(promote.get("system_prompt_script", "~/wiki/system_prompt_rules.py")),
         "min_votes": int(promote.get("min_votes", 3)),  # out of 4
+        # Kimi-for-Coding now rejects this script route with a provider-side
+        # 403. Qwen's low TPM cap, Gemini quota limits, and MiniMax timeouts
+        # also make 10-row lesson reviews flaky when each voter receives the
+        # full ruleset. Keep the default stable; external voters are opt-in.
+        "committee_providers": list_value(promote.get("committee_providers"), []),
+        "provider_timeout": int(promote.get("provider_timeout", 10)),
     }
 
 CFG = _load_config()
@@ -76,6 +91,19 @@ def _load_llm_client():
     return mod
 
 _llm = _load_llm_client()
+
+
+def _provider_label(provider_key: str) -> str:
+    providers = getattr(_llm, "PROVIDERS", {})
+    cfg = providers.get(provider_key) if isinstance(providers, dict) else None
+    return cfg.get("name", provider_key) if cfg else provider_key
+
+
+def _committee_min_votes(total_voters: int) -> int:
+    """Return the promotion threshold for the current committee size."""
+    if total_voters <= 0:
+        return 1
+    return min(CFG["min_votes"], total_voters)
 
 # ── Parse system prompt (current ruleset) ────────────────────────────────────
 
@@ -224,22 +252,34 @@ async def run_committee(lesson: dict, ruleset: str) -> dict:
     title = lesson["title"]
     body = lesson["body"]
     voter_sys = _VOTER_SYSTEM.format(ruleset=ruleset)
-    sonnet_sys = _SONNET_SYSTEM.format(ruleset=ruleset)
+    sonnet_template = _SONNET_SYSTEM if CFG["committee_providers"] else _VOTER_SYSTEM
+    sonnet_sys = sonnet_template.format(ruleset=ruleset)
     user_msg = _VOTER_USER.format(title=title, body=body)
 
     loop = asyncio.get_event_loop()
 
-    # 3 free models + Sonnet in parallel
-    tasks = {
-        "minimax": loop.run_in_executor(None, _llm.chat_completion,
-            [{"role": "user", "content": user_msg}], 200, 30, voter_sys),
-        "kimi": loop.run_in_executor(None, _llm._call_single_model,
-            "kimi", [{"role": "system", "content": voter_sys}, {"role": "user", "content": user_msg}], 200, 30),
-        "gemini": loop.run_in_executor(None, _llm._call_single_model,
-            "gemini", [{"role": "system", "content": voter_sys}, {"role": "user", "content": user_msg}], 200, 30),
-        "sonnet": loop.run_in_executor(None, _call_claude,
-            "claude-sonnet-4-6", sonnet_sys, user_msg, 200),
-    }
+    # Configured OpenAI-compatible providers + Sonnet in parallel. Each provider
+    # is pinned to a single-provider fallback chain so one dead service cannot
+    # silently become another voter.
+    tasks = {}
+    for provider in CFG["committee_providers"]:
+        tasks[provider] = loop.run_in_executor(
+            None,
+            _llm.chat_completion,
+            [{"role": "user", "content": user_msg}],
+            200,
+            CFG["provider_timeout"],
+            voter_sys,
+            [provider],
+        )
+    tasks["sonnet"] = loop.run_in_executor(
+        None,
+        _call_claude,
+        "claude-sonnet-4-6",
+        sonnet_sys,
+        user_msg,
+        200,
+    )
 
     results_raw = await asyncio.gather(*tasks.values(), return_exceptions=True)
     keys = list(tasks.keys())
@@ -259,7 +299,8 @@ async def run_committee(lesson: dict, ruleset: str) -> dict:
 
     promote_count = sum(1 for v in votes.values() if v == "PROMOTE")
     merge_count = sum(1 for v in votes.values() if v == "MERGE")
-    majority = promote_count + merge_count >= CFG["min_votes"]
+    min_votes = _committee_min_votes(len(votes))
+    majority = promote_count + merge_count >= min_votes
 
     rule_text = None
     if majority:
@@ -273,6 +314,7 @@ async def run_committee(lesson: dict, ruleset: str) -> dict:
         "reasons": reasons,
         "promote_count": promote_count,
         "merge_count": merge_count,
+        "min_votes": min_votes,
         "decision": "PROMOTE" if majority else "REJECT",
         "rule_text": rule_text,
     }
@@ -359,7 +401,14 @@ async def main():
             print(f"  [{score}] {candidates[i]['title']}  <->  {candidates[j]['title']}")
         print("  Consider merging before promoting.\n")
 
-    print(f"Processing {len(candidates)} pending lessons with 4-voter committee...\n")
+    sonnet_label = "Claude Sonnet overlap check" if CFG["committee_providers"] else "Claude Sonnet"
+    voter_labels = [_provider_label(p) for p in CFG["committee_providers"]] + [sonnet_label]
+    print(
+        f"Processing {len(candidates)} pending lessons with "
+        f"{len(voter_labels)}-voter committee "
+        f"(min_votes={_committee_min_votes(len(voter_labels))}): "
+        f"{', '.join(voter_labels)}\n"
+    )
 
     results = []
     for i, lesson in enumerate(candidates, 1):
@@ -379,7 +428,7 @@ async def main():
         return
 
     print(f"\n{'='*60}")
-    print(f"RESULTS: {len(promoted)} PROMOTE / {len(rejected)} REJECT (min_votes={CFG['min_votes']}/4)\n")
+    print(f"RESULTS: {len(promoted)} PROMOTE / {len(rejected)} REJECT\n")
 
     for r in promoted:
         print(f"  PROMOTE: {r['title']}")
