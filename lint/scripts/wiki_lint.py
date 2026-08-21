@@ -279,8 +279,23 @@ def lint_wiki_index(report):
 
 
 def lint_wikilinks(files, report):
-    """Check [[wikilinks]] resolve to actual files."""
-    # Build title->path map
+    """Check [[wikilinks]] resolve to actual files.
+
+    Resolution is delegated to NardoWorld's shared resolver. This function used
+    to own a second definition -- a title map plus a bracket regex that keeps
+    the `|alias` and `#anchor` inside the target -- and reported 564 broken links
+    where the shared resolver finds 6. Two definitions of one predicate is how a
+    corpus ends up with two truths about itself.
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(Path.home() / "NardoWorld" / "scripts" / "system_loop"))
+    from wikilink_resolver import WIKI_RE, link_keys, resolve_link
+
+    paths = sorted(files.values())
+    by_path, by_stem = link_keys(paths, Path.home())
+
+    # Title-cased links ([[Some Note Title]]) have no stem to match, so the old
+    # title map stays as a fallback -- additive only, never a second verdict.
     title_map = {}
     for fpath, path in files.items():
         try:
@@ -306,9 +321,11 @@ def lint_wikilinks(files, report):
             text = path.read_text()
         except Exception:
             continue
-        for link in extract_wikilinks(text):
-            if link.lower() not in title_map:
-                report.add("info", "broken_wikilink", fpath, f"[[{link}]] target not found")
+        for match in WIKI_RE.finditer(text):
+            link = match.group(1)
+            if resolve_link(link, by_path, by_stem) or link.lower() in title_map:
+                continue
+            report.add("info", "broken_wikilink", fpath, f"[[{link}]] target not found")
 
 
 def lint_cross_refs(files, report):
